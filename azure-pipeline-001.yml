@@ -1,0 +1,245 @@
+#
+# Copyright (c) 2025, WSO2 LLC. (http://www.wso2.com).
+#
+# This software is the property of WSO2 LLC. and its suppliers, if any.
+# Dissemination of any information or reproduction of any material contained
+# herein in any form is strictly forbidden, unless permitted by WSO2 expressly.
+# You may not alter or remove any copyright or other notice from copies of this content.
+#
+
+trigger:
+  batch: true
+  tags:
+    include:
+      - v*
+
+pr: none
+
+variables:
+  - name: 'GITHUB_CONNECTION'
+    value: 'asgardeo-write-bot-github'
+  - name: 'ARTEFACT_REPOSITORY'
+    value: 'wso2-enterprise/asgardeo-admin-portal-service'
+  - name: 'ACR_CONNECTION'
+    value: 'asgardeo-acr'
+  - name: 'ASGARDEO_ADMIN_PORTAL_REPOSITORY'
+    value: 'asgardeo/admin-portal-backend-service'
+  - name: 'CONTAINER_REGISTRY'
+    value: 'acrasgardeomainshared001.azurecr.io'
+  - name: 'GITHUB_RELEASE_TAG'
+    value: $(Build.SourceBranchName)
+  - name: 'TEMPLATE_REPOSITORY'
+    value: 'asgardeo-deployment-pipeline'
+  - group: asgardeo-common-secrets
+
+pool: 'asgardeo-dev-scale-set-agents'
+
+resources:
+  repositories:
+    - repository: asgardeo-deployment-pipeline
+      type: github
+      endpoint: asgardeo-write-bot-github
+      ref: refs/heads/main-001
+      name: wso2-enterprise/asgardeo-deployment-pipeline
+    - repository: asgardeo-pipeline-templates
+      type: github
+      endpoint: asgardeo-write-bot-github
+      ref: refs/tags/v0.2.0
+      name: wso2-enterprise/asgardeo-pipeline-templates
+
+steps:
+  - checkout: self
+  - template: pipelines-templates/azure-ci-prerequisite/micro-service-prerequisite-install.yaml@asgardeo-deployment-pipeline
+  - task: DownloadGitHubRelease@0
+    inputs:
+      connection: $(GITHUB_CONNECTION)
+      userRepository: $(ARTEFACT_REPOSITORY)
+      version: $(GITHUB_RELEASE_TAG)
+      downloadPath: '$(Agent.TempDirectory)/artefacts'
+    displayName: Download Github Release artefacts
+  - script: |
+      mv $(Agent.TempDirectory)/artefacts/com.asgardeo.admin.portal.backend.server*.jar  $(Agent.TempDirectory)/artefacts/com.asgardeo.admin.portal.backend.server.jar
+    displayName: 'Rename Asgardeo Admin Portal Backend Server Jar'
+  - task: CopyFiles@2
+    displayName: 'Copy the Downloaded Artefact to the Docker Context'
+    inputs:
+      sourceFolder: $(Agent.TempDirectory)/artefacts
+      contents: |
+        com.asgardeo.admin.portal.backend.server.jar
+      targetFolder: '$(Agent.BuildDirectory)/s/asgardeo-admin-portal-service/component/com.asgardeo.admin.portal.backend.server/dockerfiles/ubuntu'
+      cleanTargetFolder: false
+  - task: Docker@2
+    displayName: 'Build Asgardeo Admin Portal Backend Service'
+    inputs:
+      command: build
+      containerRegistry: $(ACR_CONNECTION)
+      repository: $(ASGARDEO_ADMIN_PORTAL_REPOSITORY)
+      buildContext: '$(Agent.BuildDirectory)/s/asgardeo-admin-portal-service/component/com.asgardeo.admin.portal.backend.server/dockerfiles/ubuntu'
+      Dockerfile: '$(Agent.BuildDirectory)/s/asgardeo-admin-portal-service/component/com.asgardeo.admin.portal.backend.server/dockerfiles/ubuntu/Dockerfile'
+      tags: |
+        $(GITHUB_RELEASE_TAG)
+        latest
+  - template: pipelines-templates/static-scan/trivy-docker-scan.yml@asgardeo-deployment-pipeline
+    parameters:
+      repository: '$(ASGARDEO_ADMIN_PORTAL_REPOSITORY)'
+      tag: '$(GITHUB_RELEASE_TAG)'
+      registry: '$(CONTAINER_REGISTRY)'
+      trivyignorePath: '$(Agent.BuildDirectory)/s/asgardeo-admin-portal-service'
+  - task: Docker@2
+    displayName: 'Push Asgardeo Admin Portal'
+    inputs:
+      containerRegistry: $(ACR_CONNECTION)
+      repository: $(ASGARDEO_ADMIN_PORTAL_REPOSITORY)
+      command: 'push'
+      tags: |
+        $(GITHUB_RELEASE_TAG)
+        latest
+      addPipelineData: false
+  - script: |
+      IMAGE_SHA=$(docker inspect --format='{{index .RepoDigests 0}}' $(CONTAINER_REGISTRY)/$(ASGARDEO_ADMIN_PORTAL_REPOSITORY):$(GITHUB_RELEASE_TAG) | cut -d@ -f2)
+      echo IMAGE_SHA:$IMAGE_SHA
+      echo "##vso[task.setvariable variable=IMAGE_SHA]$IMAGE_SHA"
+    displayName: 'Obtain Image SHA Admin Portal'
+    # Take asgardeo-deployment-pipeline repo into '$(Agent.BuildDirectory)/asgardeo-deployment-pipeline'.
+
+  - checkout: asgardeo-deployment-pipeline
+    path: asgardeo-deployment-pipeline
+    persistCredentials: true
+    clean: true
+
+    # Set github identity.
+  - script: |
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline config --global user.email "iam-cloud@wso2.com"
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline config --global user.name "wso2-iam-cloud-bot"
+
+    # Commit changes to Dev branch for auto deployment.
+  - script: |
+      # Checkout to the dev branch.
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline checkout dev-001
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline pull origin dev-001
+
+      # Update IMAGE_SHA.
+      OLD_IMAGE_SHA=$(grep 'IMAGE_SHA' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/dev-setup-variables.yaml)
+      OLD_IMAGE_SHA=$(echo $OLD_IMAGE_SHA | cut -c12-)
+      sed -i 's|'"${OLD_IMAGE_SHA}"'|'"$(IMAGE_SHA)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/dev-setup-variables.yaml
+
+      # Update ADMIN_PORTAL_VERSION.
+      OLD_ADMIN_PORTAL_VERSION=$(grep 'ADMIN_PORTAL_BACKEND_VERSION' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/dev-setup-variables.yaml)
+      OLD_ADMIN_PORTAL_VERSION=$(echo $OLD_ADMIN_PORTAL_VERSION | cut -c31-)
+      sed -i 's|'"${OLD_ADMIN_PORTAL_VERSION}"'|'"$(Build.SourceBranchName)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/dev-setup-variables.yaml
+
+      # Push changes to dev.
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline add $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/dev-setup-variables.yaml
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline commit -m "[Dev-001] Update Admin Portal info for the latest build - $(Build.SourceBranchName)"
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline push origin dev-001
+      echo "[Dev-001] Build information update is completed!."
+      
+      
+      # Checkout to the eu dev branch.
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline checkout eude-001
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline pull origin eude-001
+      # Update IMAGE_SHA.
+      OLD_IMAGE_SHA=$(grep 'IMAGE_SHA' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eude-setup-variables.yaml)
+      OLD_IMAGE_SHA=$(echo $OLD_IMAGE_SHA | cut -c12-)
+      sed -i 's|'"${OLD_IMAGE_SHA}"'|'"$(IMAGE_SHA)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eude-setup-variables.yaml
+      # Update ADMIN_PORTAL_VERSION.
+      OLD_ADMIN_PORTAL_VERSION=$(grep 'ADMIN_PORTAL_BACKEND_VERSION' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eude-setup-variables.yaml)
+      OLD_ADMIN_PORTAL_VERSION=$(echo $OLD_ADMIN_PORTAL_VERSION | cut -c31-)
+      sed -i 's|'"${OLD_ADMIN_PORTAL_VERSION}"'|'"$(Build.SourceBranchName)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eude-setup-variables.yaml
+      # Push changes to eu dev.
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline add $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eude-setup-variables.yaml
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline commit -m "[EU Dev] Update Admin Portal info for the latest build - $(Build.SourceBranchName)"
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline push origin eude-001
+      echo "[EU Dev] Build information update is completed!."
+
+    condition: and(succeeded(), not(contains(variables.GITHUB_RELEASE_TAG, 'hotfix')))
+    displayName: 'Update dev-setup-variable.yaml to trigger dev deployment.'
+
+    # Open a PR for Hotfix delivery process.
+  - script: |
+      # Create/Reset the asgardeo-hot-fix branch from the stage-001 branch.
+      NEW_BRANCH_NAME=asgardeo-aap-hot-fix-$(GITHUB_RELEASE_TAG)
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline checkout stage-001
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline pull stage-001
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline checkout -b $NEW_BRANCH_NAME
+
+      # Update IMAGE_SHA.
+      OLD_IMAGE_SHA=$(grep 'IMAGE_SHA' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/stage-setup-variables.yaml)
+      OLD_IMAGE_SHA=$(echo $OLD_IMAGE_SHA | cut -c12-)
+      sed -i 's|'"${OLD_IMAGE_SHA}"'|'"$(IMAGE_SHA)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/stage-setup-variables.yaml
+      sed -i 's|'"${OLD_IMAGE_SHA}"'|'"$(IMAGE_SHA)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/dr-setup-variables.yaml
+
+      # Update ADMIN_PORTAL_VERSION.
+      OLD_ADMIN_PORTAL_VERSION=$(grep 'ADMIN_PORTAL_BACKEND_VERSION' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/stage-setup-variables.yaml)
+      OLD_ADMIN_PORTAL_VERSION=$(echo $OLD_ADMIN_PORTAL_VERSION | cut -c31-)
+      sed -i 's|'"${OLD_ADMIN_PORTAL_VERSION}"'|'"$(Build.SourceBranchName)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/stage-setup-variables.yaml
+      sed -i 's|'"${OLD_ADMIN_PORTAL_VERSION}"'|'"$(Build.SourceBranchName)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/dr-setup-variables.yaml
+
+      # Push changes to the $NEW_BRANCH_NAME branch.
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline add $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/stage-setup-variables.yaml
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline add $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/dr-setup-variables.yaml
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline commit -m "[Stage-001][Hotfix] Update Admin Portal info for the Hotfix build - $(Build.SourceBranchName)"
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline push origin $NEW_BRANCH_NAME
+
+      # Navigate to repo directory and login to GitHub CLI with PAT.
+      cd $(Agent.BuildDirectory)/asgardeo-deployment-pipeline
+      echo $(GIT_BOT_PAT) | gh auth login --with-token
+
+      # Create a new PR for the hot-fix.
+      gh pr create --title "[Stage-001][Hotfix] Update Admin Portal info for the Hotfix build - $(GITHUB_RELEASE_TAG)" --body "Update Admin Portal info for the Hotfix build - $(GITHUB_RELEASE_TAG)" --base stage-001
+
+      # Navigate back to the previous directory.
+      cd $(Build.SourcesDirectory)
+      echo "[Stage-001] Build information update is completed!."
+      
+      # Create/Reset the asgardeo-hot-fix branch from the eu stage branch.
+      NEW_BRANCH_NAME=asgardeo-eu-hot-fix-$(GITHUB_RELEASE_TAG)
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline checkout eu-003
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline checkout -b $NEW_BRANCH_NAME
+      
+      # Update IMAGE_SHA.
+      OLD_IMAGE_SHA=$(grep 'IMAGE_SHA' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eust-setup-variables.yaml)
+      OLD_IMAGE_SHA=$(echo $OLD_IMAGE_SHA | cut -c12-)
+      sed -i 's|'"${OLD_IMAGE_SHA}"'|'"$(IMAGE_SHA)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eust-setup-variables.yaml
+      sed -i 's|'"${OLD_IMAGE_SHA}"'|'"$(IMAGE_SHA)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eustdr-setup-variables.yaml
+
+      # Update ADMIN_PORTAL_VERSION.
+      OLD_ADMIN_PORTAL_VERSION=$(grep 'ADMIN_PORTAL_BACKEND_VERSION' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eust-setup-variables.yaml)
+      OLD_ADMIN_PORTAL_VERSION=$(echo $OLD_ADMIN_PORTAL_VERSION | cut -c31-)
+      sed -i 's|'"${OLD_ADMIN_PORTAL_VERSION}"'|'"$(Build.SourceBranchName)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eust-setup-variables.yaml
+      sed -i 's|'"${OLD_ADMIN_PORTAL_VERSION}"'|'"$(Build.SourceBranchName)"'|' $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eustdr-setup-variables.yaml
+
+      # Push changes to the $NEW_BRANCH_NAME branch.
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline add $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eust-setup-variables.yaml
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline add $(Agent.BuildDirectory)/asgardeo-deployment-pipeline/cd-pipelines/admin-portal/backend/eustdr-setup-variables.yaml
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline commit -m "[EU Stage][Hotfix] Update Admin Portal info for the Hotfix build - $(Build.SourceBranchName)"
+      git -C $(Agent.BuildDirectory)/asgardeo-deployment-pipeline push origin $NEW_BRANCH_NAME
+
+      # Navigate to repo directory and login to GitHub CLI with PAT.
+      cd $(Agent.BuildDirectory)/asgardeo-deployment-pipeline
+      echo $(GIT_BOT_PAT) | gh auth login --with-token
+
+      # Create a new PR for the hot-fix.
+      gh pr create --title "[EU Stage][Hotfix] Update Admin Portal info for the Hotfix build - $(GITHUB_RELEASE_TAG)" --body "Update Admin Portal info for the Hotfix build - $(GITHUB_RELEASE_TAG)" --base eu-003
+
+      # Navigate back to the previous directory.
+      cd $(Build.SourcesDirectory)
+      echo "[EU Stage] Build information update is completed!."
+
+    condition: and(succeeded(), contains(variables.GITHUB_RELEASE_TAG, 'hotfix'))
+    displayName: 'Update stage-setup-variable.yaml to trigger stage deployment for a Hotfix.'
+
+  - template: ci-pipelines/alerts/send-alert-ci.yaml@asgardeo-pipeline-templates
+    parameters:
+      PIPELINE_NAME: 'asgardeo-admin-portal-service-build'
+      REPO_URL: "https://github.com/wso2-enterprise/asgardeo-admin-portal-service"
+      GOOGLE_CHAT_SPACE: $(GOOGLE-CHAT-SPACE)
+      GOOGLE_CHAT_KEY: $(GOOGLE-CHAT-KEY)
+      GOOGLE_CHAT_TOKEN: $(GOOGLE-CHAT-TOKEN)
+
+  - template: pipelines-templates/git-tooling/tooling-commit-ci.yaml@asgardeo-deployment-pipeline
+    parameters:
+      PIPELINE_NAME: 'asgardeo-admin-portal-service-build'
+      BUILD_VERSION: $(GITHUB_RELEASE_TAG)
+      CI_BUILD_STATUS: $(Agent.JobStatus)
+      GIT_BOT_PAT: $(GIT_BOT_PAT)

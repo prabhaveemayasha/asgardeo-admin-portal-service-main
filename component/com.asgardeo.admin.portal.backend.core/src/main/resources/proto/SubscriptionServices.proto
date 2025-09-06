@@ -1,0 +1,396 @@
+/*
+ * Copyright (c) 2022, WSO2 Inc. (http://www.wso2.com). All Rights Reserved.
+ *
+ * This software is the property of WSO2 Inc. and its suppliers, if any.
+ * Dissemination of any information or reproduction of any material contained
+ * herein in any form is strictly forbidden, unless permitted by WSO2 expressly.
+ * You may not alter or remove any copyright or other notice from copies of this content.
+ */
+
+syntax = "proto3";
+option java_multiple_files = true;
+package com.wso2.identity.asgardeo.subscriptions.service.rpc.subscriptions;
+import "google/protobuf/empty.proto";
+
+message GetTiersRequest {
+  // Flag to select default or custom tiers.
+  bool isDefault = 1;
+}
+
+message GetTiersResponse {
+  // The number of available tiers.
+  int32 tierCount = 1;
+
+  // Available tier list.
+  repeated Tier tierList = 2;
+}
+
+message GetTierDetailRequest {
+  // The orgUuid/orgHandle of the organization of which tier details are required.
+  string orgIdentifier = 1;
+}
+
+message GetTierDetailResponse {
+  // The tier information of the requested organization.
+  Tier tier = 1;
+}
+
+message GetSubscriptionRequest {
+  // The subscriptionId/orgUuid/orgHandle of the subscription that is required.
+  string identifier = 1;
+}
+
+message GetSubscriptionResponse {
+  // The subscription information requested.
+  Subscription subscription = 1;
+}
+
+message GetSubscriptionByStatusRequest {
+  // Active or Inactive status of the subscription.
+  bool isActive = 1;
+}
+
+message GetSubscriptionByStatusResponse {
+
+  repeated Subscription subscription = 1;
+}
+
+message SubscriptionTierMappingRequest {
+  // The orgUuid/orgHandle of the organization of which tier details are required.
+  string orgIdentifier = 1;
+
+  // Name of the attribute of which metadata detail is required.
+  string attributeName = 2;
+}
+
+message SubscriptionTierMappingResponse {
+  // The subscription tier mapping object for the requested organization id.
+  SubscriptionTierMapping subscriptionTierMapping = 1;
+}
+
+message SubscriptionTierMappingsRequest {
+  // Pagination details for mapping request.
+  Pagination paginationObject = 1;
+
+  // List of attribute names for which metadata details are required.
+  repeated string attributeName = 2;
+
+  // Active or inactive status of the subscription.
+  bool isActive = 3;
+}
+
+message SubscriptionTierMappingsResponse {
+  // Array of SubscriptionTierMapping objects.
+  repeated SubscriptionTierMapping subscriptionTierMappings = 1;
+
+  // Pagination object model.
+  Pagination paginationObject = 2;
+}
+
+message CreateTierRequest {
+  // The tier object need to be created.
+  Tier tier = 1;
+}
+
+message CreateTierResponse {
+  // The created tier object response.
+  Tier tier = 1;
+}
+
+message UpdateTierRequest {
+  // The tier object need to be updated.
+  Tier tier = 1;
+}
+
+message UpdateTierResponse {
+  // The created tier object response.
+  Tier tier = 1;
+}
+
+message CreateSubscriptionRequest {
+  // The subscription object need to be created.
+  Subscription subscription = 1;
+}
+
+message CreateSubscriptionResponse {
+  // The created subscription response.
+  Subscription subscription = 1;
+}
+
+message UpdateSubscriptionRequest {
+  // The subscription object need to be updated.
+  Subscription subscription = 1;
+}
+
+message UpdateSubscriptionResponse {
+  // The updated subscription object.
+  Subscription subscription = 1;
+}
+
+message ValidateSubscriptionUpgradeRequest {
+  // The subscription to be applied to the organization.
+  Subscription subscription = 1;
+}
+
+message ValidateSubscriptionUpgradeResponse {
+  // True if the subscription upgrade request is valid, false if not.
+  bool isValidSubscriptionUpgrade = 1;
+
+  // Status code representing the type of the subscription update request.(eg:- upgrade tier, same tier, downgrade tier)
+  string statusCode = 2;
+}
+
+message DeleteSubscriptionRequest {
+  // The identifier (subscriptionUuid/orgUUID/orgHandle) of the subscription that needs to be deleted.
+  string identifier = 1;
+}
+
+message CreateAttributeRequest {
+  // The attribute object that needs to be created.
+  Attribute attribute = 1;
+}
+
+message CreateAttributeResponse {
+  // The created attribute response object.
+  Attribute attribute = 1;
+}
+
+message UpdateAttributeRequest {
+  // The attribute object that needs to be created.
+  Attribute attribute = 1;
+}
+
+message UpdateAttributeResponse {
+  // The created attribute response object.
+  Attribute attribute = 1;
+}
+
+message Tier {
+  // The uuid of the response tier.
+  string uuid = 1;
+
+  // Displayable tier name.
+  string name = 2;
+
+  // Description of the tier.
+  string description = 3;
+
+  // Cost for this tier in cents.
+  int32 cost = 4;
+
+  // Flag to define whether the tier is default or custom.
+  bool isDefault = 5;
+
+  // Array of subscription metadata available for the default subscription.
+  repeated SubscriptionMetadata subscriptionMetadata = 6;
+}
+
+message SubscriptionMetadata {
+  // Name of the attribute.
+  string attributeName = 1;
+
+  // Defined value for the attribute for a tier.
+  string attributeValue = 2;
+}
+
+message Subscription {
+  // Uuid of the subscription.
+  string uuid = 1;
+
+  // The uuid of the organization which holds this subscription.
+  string orgId = 2;
+
+  // Handle of the organization which holds this subscription.
+  string orgHandle = 3;
+
+  // Uuid of the tier of which this subscription is associated with.
+  string tierUuid = 4;
+
+  // Billing date of the subscription in unix timestamp.
+  int64 billingDate = 5;
+
+  // Active or inactive status of this subscription.
+  bool isActive = 6;
+
+  // Email address of the organization's billing account owner.
+  string billingAccountEmail = 7;
+
+  // Array of subscription metadata.
+  repeated SubscriptionMetadata subscriptionMetadata = 8;
+
+  // Root level parent org id of the org. NULL if root org.
+  string rootLevelOrgId = 9;
+}
+
+message Attribute {
+  // Attribute name.
+  string name = 1;
+
+  // Description for this attribute.
+  string description = 2;
+}
+
+message SubscriptionTierMapping {
+  // The orgUuid of the subscribed organization.
+  string orgId = 1;
+
+  // Handle of the subscribed organization.
+  string orgHandle = 2;
+
+  // The id of the subscribed tier.
+  string tierUuid = 3;
+
+  // Name of the subscribed tier.
+  string tierName = 4;
+
+  // Billing date of the subscription in unix timestamp.
+  int64 billingDate = 5;
+
+  // Email address of the organization's billing account owner.
+  string billingAccountEmail = 6;
+
+  // Array of subscription metadata available for the tier.
+  repeated SubscriptionMetadata subscriptionMetadata = 7;
+}
+
+message Pagination {
+  // Offset value from where the retrieval should start.
+  int32 offset = 1;
+
+  // Limit value for the number of records.
+  int32 limit = 2;
+
+  // Total number of records available.
+  int32 total = 3;
+}
+
+/*
+ * This is the request to summarize the active user count for all tenants.
+ */
+message OrganizationResourceUsageRequest {
+
+  // Organization identifier.
+  string orgIdentifier = 1;
+
+  // The type of the resource. Ex: mau_quota, sms_quota
+  string resourceType = 2;
+}
+
+/*
+ * This is the response the TenantResourceUsageRequest containing the current usage, allowed limit and allowed limit
+ * type.
+ */
+message OrganizationResourceUsageResponse {
+
+  // Current usage of the resource.
+  string currentUsage = 1;
+
+  // This is the upper limit of the resource. The values here can be an integer or a string such as
+  // "Unlimited"/"N/A" etc.
+  string quota = 2;
+
+  // This param is used to indicate the type of the quota since it is a string. Values can be string or int.
+  string quotaResponseType = 3;
+}
+
+/*
+ * This is the request to fetch the organization handle of an organization.
+ */
+message GetOrgHandleRequest {
+
+  // The organization identifier.
+  string orgId = 1;
+}
+
+/*
+ * This is the response containing the organization handle of an organization.
+ */
+message GetOrgHandleResponse {
+
+  // The organization handle.
+  string orgHandle = 1;
+}
+
+/*
+ * This is the request to fetch the default subscription metadata of a tier.
+ */
+message GetTierMetadataRequest {
+
+  // The tier identifier.
+  string tierUuid = 1;
+}
+
+/*
+ * This is the response containing the default subscription metadata of a tier.
+ */
+message GetTierMetadataResponse {
+
+  // Array of the default subscription metadata available for the tier.
+  repeated SubscriptionMetadata subscriptionMetadata = 1;
+}
+
+service SubscriptionService {
+
+  rpc getTiers(GetTiersRequest) returns (GetTiersResponse);
+
+  // The organization id is available in the billing service.
+  rpc getTierDetailsByOrgId(GetTierDetailRequest) returns (GetTierDetailResponse);
+
+  rpc getTierDetailsByOrgHandle(GetTierDetailRequest) returns (GetTierDetailResponse);
+
+  // Get a subscription by providing the subscription uuid.
+  rpc getSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse);
+
+  rpc getSubscriptionByOrgId(GetSubscriptionRequest) returns (GetSubscriptionResponse);
+
+  rpc getSubscriptionByOrgHandle(GetSubscriptionRequest) returns (GetSubscriptionResponse);
+
+  // Get subscriptions list by active or inactive status.
+  rpc getSubscriptionsByStatus(GetSubscriptionByStatusRequest) returns (GetSubscriptionByStatusResponse);
+
+  rpc getSubscriptionTierMappingByOrgId(SubscriptionTierMappingRequest) returns (SubscriptionTierMappingResponse);
+
+  rpc getSubscriptionTierMappingByOrgIdAndAttributeName(SubscriptionTierMappingRequest) returns
+      (SubscriptionTierMappingResponse);
+
+  rpc getSubscriptionTierMappingByOrgHandleAndAttributeName(SubscriptionTierMappingRequest) returns
+      (SubscriptionTierMappingResponse);
+
+  rpc getSubscriptionTierMappings(SubscriptionTierMappingsRequest) returns (SubscriptionTierMappingsResponse);
+
+  rpc getSubscriptionTierMappingsByAttributeNameListAndStatus(SubscriptionTierMappingsRequest) returns
+      (SubscriptionTierMappingsResponse);
+
+  rpc createTier(CreateTierRequest) returns (CreateTierResponse);
+
+  rpc updateTier(UpdateTierRequest) returns (UpdateTierResponse);
+
+  rpc createSubscription(CreateSubscriptionRequest) returns (CreateSubscriptionResponse);
+
+  rpc validateSubscriptionUpgrade(ValidateSubscriptionUpgradeRequest) returns (ValidateSubscriptionUpgradeResponse);
+
+  rpc updateSubscription(UpdateSubscriptionRequest) returns (UpdateSubscriptionResponse);
+
+  // Delete a subscription by providing the subscription id.
+  rpc deleteSubscription(DeleteSubscriptionRequest) returns (google.protobuf.Empty);
+
+  rpc deleteSubscriptionByOrgId(DeleteSubscriptionRequest) returns (google.protobuf.Empty);
+
+  rpc deleteSubscriptionByOrgHandle(DeleteSubscriptionRequest) returns (google.protobuf.Empty);
+
+  rpc createAttribute(CreateAttributeRequest) returns (CreateAttributeResponse);
+
+  rpc updateAttribute(UpdateAttributeRequest) returns (UpdateAttributeResponse);
+
+  /*
+   * Service to summarize the active user count in a given organization.
+   */
+  rpc GetOrganizationResourceUsage(OrganizationResourceUsageRequest) returns (OrganizationResourceUsageResponse);
+
+  // Get the organization handle by providing the organization id.
+  rpc getOrgHandleByOrgId(GetOrgHandleRequest) returns (GetOrgHandleResponse);
+
+  // Get the default subscription metadata available for the tier by providing the tier uuid.
+  rpc getTierMetadata(GetTierMetadataRequest) returns (GetTierMetadataResponse);
+
+}

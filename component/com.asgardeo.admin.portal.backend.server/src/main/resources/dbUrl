@@ -1,0 +1,1 @@
+jdbc:sqlserver://localhost:1433;databaseName=ASG_ADMIN_PORTAL_DB;encrypt=false;trustServerCertificate=true;

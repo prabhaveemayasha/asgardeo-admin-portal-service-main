@@ -1,0 +1,51 @@
+#
+# Copyright (c) 2025, WSO2 LLC. (http://www.wso2.com).
+# This software is the property of WSO2 LLC. and its suppliers, if any.
+# Dissemination of any information or reproduction of any material contained
+# herein in any form is strictly forbidden, unless permitted by WSO2 expressly.
+# You may not alter or remove any copyright or other notice from copies of this content.
+#
+scopes:
+  permissions:
+    # Tier related permissions
+    tier:
+      view: "view_tier"
+
+    # Organization/Tenant related permissions
+    organization_data:
+      view: "view_organization_data"
+
+    organization_tier_data:
+      view: "view_organization_tier_data"
+
+    # Request handling permissions
+    requests_made:
+      view: "view_requests_made"
+      delete: "delete_requests_made"
+
+    tier_update_request:
+      view: "view_tier_update_request"
+      create: "create_tier_update_request"
+
+    organization_delete_request:
+      view: "view_organization_deletion_request"
+      create: "create_organization_deletion_request"
+
+    user_deletion_request:
+      create: "create_user_deletion_request"
+
+    user_delete_request:
+      view: "view_user_deletion_request"
+
+    # User related permissions
+    user_data:
+      view: "view_user_data"
+    
+    # Approval related permissions
+    approver:
+      approve_request: "approve_request"
+
+    # Salesforce integration permissions
+    salesforce:
+      opportunity_list: "view_salesforce_opportunity_list"
+      opportunity_data: "view_salesforce_opportunity_data"
